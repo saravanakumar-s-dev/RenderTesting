@@ -1,23 +1,41 @@
-# Use the jre7 jetty 9.2 image from hub.docker.com
-FROM jetty:jre7
 
-MAINTAINER Omer Dawelbeit "omer.dawelbeit@gmail.com"
+# ==========================================
+# Stage 1: Build WAR using Maven
+# ==========================================
+FROM maven:3.9.9-eclipse-temurin-8 AS build
 
-# Update aptitude with new repo
-# Install other software
-RUN apt-get -y update && apt-get install -y \
-		default-jdk \
-        maven \
-        git
+WORKDIR /app
 
-# Clone the graphviz-webapp github repo
-# Build the WAR file
-# Deploy the WAR file to /var/lib/jetty/
-RUN git clone https://github.com/omerio/graphviz-webapp /opt/graphviz-webapp \
-		&& cd /opt/graphviz-webapp \
-		&& mvn package \
-		&& cp /opt/graphviz-webapp/target/graphviz-webapp.war /var/lib/jetty/webapps/ROOT.war
+# Clone the original project
+RUN git clone https://github.com/omerio/graphviz-webapp.git .
+
+# Build WAR
+RUN mvn clean package -DskipTests
 
 
-# Enable Jetty logging
+# ==========================================
+# Stage 2: Run using Jetty
+# ==========================================
+FROM jetty:9.4-jre8
+
+USER root
+
+# Install Graphviz (required for graph rendering)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends graphviz \
+    && rm -rf /var/lib/apt/lists/*
+
+# Deploy application
+COPY --from=build /app/target/graphviz-webapp.war \
+    /var/lib/jetty/webapps/ROOT.war
+
+# Copy logging configuration
 COPY logging.ini /var/lib/jetty/start.d/
+
+# Render port
+ENV PORT=10000
+
+EXPOSE 10000
+
+# Start Jetty on Render's assigned port
+CMD ["sh", "-c", "java -jar $JETTY_HOME/start.jar jetty.http.port=${PORT:-10000}"]
